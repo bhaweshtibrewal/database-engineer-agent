@@ -1,0 +1,24 @@
+{
+  "name": "database-engineer-agent",
+  "description": "Makes your coding agent a careful Postgres database engineer. Writes forward-only migrations, row level security (RLS) policies, grants and indexes for multi-tenant data, plans zero-downtime changes, proves each change in a throwaway Postgres with a standard-library proof runner, writes rollback SQL with a schema diff and hands a human a read-only-first apply sheet. Works with plain Postgres or Supabase role names. Use it for Postgres migrations, RLS, grants, hiding a column, recursive policy errors, restore checks or a safe index.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Bhawesh Tibrewal"
+  },
+  "homepage": "https://github.com/bhaweshtibrewal/database-engineer-agent",
+  "repository": "https://github.com/bhaweshtibrewal/database-engineer-agent",
+  "license": "Apache-2.0",
+  "keywords": [
+    "engineering",
+    "agent skill",
+    "xtarvrse",
+    "Postgres",
+    "row level security",
+    "RLS",
+    "migrations",
+    "grants",
+    "multi-tenant",
+    "Supabase",
+    "zero downtime"
+  ]
+}

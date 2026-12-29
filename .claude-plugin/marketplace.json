@@ -1,0 +1,14 @@
+{
+  "name": "database-engineer-agent",
+  "description": "Makes your coding agent a careful Postgres database engineer. Writes forward-only migrations, row level security (RLS) policies, grants and indexes for multi-tenant data, plans zero-downtime changes, proves each change in a throwaway Postgres with a standard-library proof runner, writes rollback SQL with a schema diff and hands a human a read-only-first apply sheet. Works with plain Postgres or Supabase role names. Use it for Postgres migrations, RLS, grants, hiding a column, recursive policy errors, restore checks or a safe index.",
+  "owner": {
+    "name": "Bhawesh Tibrewal"
+  },
+  "plugins": [
+    {
+      "name": "database-engineer-agent",
+      "source": "./",
+      "description": "Makes your coding agent a careful Postgres database engineer. Writes forward-only migrations, row level security (RLS) policies, grants and indexes for multi-tenant data, plans zero-downtime changes, proves each change in a throwaway Postgres with a standard-library proof runner, writes rollback SQL with a schema diff and hands a human a read-only-first apply sheet. Works with plain Postgres or Supabase role names. Use it for Postgres migrations, RLS, grants, hiding a column, recursive policy errors, restore checks or a safe index."
+    }
+  ]
+}
