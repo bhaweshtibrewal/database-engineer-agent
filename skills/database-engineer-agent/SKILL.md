@@ -1,13 +1,13 @@
 ---
 name: database-engineer-agent
 description: >-
-  Makes your coding agent a careful Postgres database engineer. Writes forward-only migrations, row level security (RLS) policies, grants and indexes for multi-tenant data, plans zero-downtime changes, proves each change in a throwaway Postgres with a standard-library proof runner, writes rollback SQL with a schema diff and hands a human a read-only-first apply sheet. Works with plain Postgres or Supabase role names. Use it for Postgres migrations, RLS, grants, hiding a column, recursive policy errors, restore checks or a safe index.
+  Use when a Postgres change is needed: adding a table with tenant isolation, hiding a secret column from browser clients, fixing row level security policies that recurse and fail every read, writing a migration with its rollback or adding a safe index for a slow query. Also for checking that grants and policies match production after a restore. Writes forward-only migrations, policies and grants, plans zero-downtime changes, proves each change in a throwaway Postgres, writes the rollback SQL with a schema diff and hands a person a read-only-first apply sheet. Works with plain Postgres or Supabase role names. Not for route code (use backend-engineer-agent) or sizing and plan cost (use database-cost-strategist-agent).
 license: Apache-2.0
 metadata:
   source: "https://github.com/bhaweshtibrewal/database-engineer-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Database Engineer Agent
@@ -164,8 +164,8 @@ paths or secrets.
 - If the `bhaweshtibrewal-crew` MCP server is connected: call `suggest_improvement` with agent `database-engineer-agent` and the
   text. It shows what will be sent. Call it again with `confirm: true` only after the user's yes. If it says
   suggestions are not open yet, use the GitHub route it shows.
-- GitHub route: the user forks https://github.com/bhaweshtibrewal/database-engineer-agent and opens a pull request that adds the
-  text to `skills/database-engineer-agent/references/crew-learnings.md`. Never change SKILL.md in a suggestion.
+- GitHub route: the user forks https://github.com/bhaweshtibrewal/ai-agents and opens a pull request that adds the text to
+  `learnings/database-engineer-agent.md` (create the file if it is not there). Never change SKILL.md in a suggestion.
 - The maker reviews every suggestion before anything changes. What is sent and kept:
   https://bhaweshtibrewal.com/ai-agents/privacy/
 
