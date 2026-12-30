@@ -72,43 +72,15 @@ LOCAL_DSN = re.compile(r"postgres(?:ql)?://(?:[^@/?#,\s]*@)?(?:localhost|127\.0\
 SAFE_OPTIONS = {"sslmode", "application_name", "connect_timeout", "client_encoding"}
 # Settings of the computer that can send a local address somewhere else.
 REDIRECTS = ("PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGSERVICEFILE", "PGDATABASE")
-# The psql commands a SQL file may hold: what pg_dump writes, the end of COPY data and an empty value in it. Every other one is
-# refused, because psql commands can open files, start programs or connect elsewhere.
-PSQL_OK = re.compile(r"\\(?:restrict|unrestrict)[ \t]+\w+[ \t]*(?=\r?\n|$)|\\\.|\\N")
-QUOTED = re.compile(r"""--[^\n]*|(?<![\w$])[eE]'(?:[^'\\]|\\.|'')*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|(?<![\w$])\$(?P<tag>[A-Za-z_]\w*)?\$.*?\$(?(tag)(?P=tag))\$""", re.S)
+# The two lines pg_dump writes for psql. The server does not know them.
+DUMP_LINES = re.compile(r"^\\(?:un)?restrict \w+[ \t]*\r?$", re.M)
+MAX_DIRECT = 100_000  # bytes: the shortest limit of one argument among common systems, with room to spare
 # Anything a person or a tool made: tables, views, sequences, functions, types and schemas.
 OBJECTS = """with s as (select oid from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema')
  select (select count(*) from pg_class where relnamespace in (select oid from s))
  + (select count(*) from pg_proc where pronamespace in (select oid from s))
  + (select count(*) from pg_type where typnamespace in (select oid from s))
  + (select count(*) from s) - (select count(*) from pg_namespace where nspname = 'public')"""
-
-
-def psql_command(sql: str) -> str | None:
-    """The first psql command in a SQL file that is not on the short list, or None. Unclear quoting counts as a command."""
-    if "\\" in sql and "standard_conforming_strings" in sql.lower().replace("standard_conforming_strings = on", ""):
-        return "standard_conforming_strings (it changes what a backslash means)"
-    i, n = 0, len(sql)
-    while i < n:
-        if sql.startswith("/*", i):  # comments may sit inside each other
-            depth, i = 1, i + 2
-            while i < n and depth:
-                step = {"/*": 1, "*/": -1}.get(sql[i:i + 2], 0)
-                depth, i = depth + step, i + (2 if step else 1)
-            continue
-        m = QUOTED.match(sql, i)
-        if m:
-            i = m.end()
-        elif sql[i] == "\\":
-            m = PSQL_OK.match(sql, i)
-            if not m:
-                return sql[i:].split(None, 1)[0][:20]
-            i = m.end()
-        elif sql[i] in "'\"":
-            return "a quote that is never closed"
-        else:
-            i += 1
-    return None
 
 
 def is_local_dsn(dsn: str) -> bool:
@@ -125,18 +97,28 @@ def mask(dsn: str) -> str:
 
 
 def run(cmd: list[str], dsn: str | None = None, check: bool = True) -> str:
-    p = subprocess.run(cmd, capture_output=True, text=True, env=local_env())
+    p = subprocess.run(cmd, capture_output=True, text=True, env=local_env(), stdin=subprocess.DEVNULL)
     if check and p.returncode != 0:
         raise RuntimeError(f"{cmd[0]} failed: {p.stderr.strip()[:400]}")
     return p.stdout
 
 
 def psql_file(dsn: str, path: Path) -> str:
-    bad = psql_command(path.read_text(encoding="utf-8", errors="replace"))
-    if bad:
-        raise RuntimeError(f"{path.name} was not run: it holds {bad}. Only plain SQL is run here, because psql commands can open files, "
-                           "start programs or connect elsewhere.")
-    return run(["psql", "-X", "-q", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-d", dsn, "-f", str(path)])
+    """Run a SQL file. psql acts on backslash commands, which can open files, start programs or connect elsewhere, and only a
+    file without a single backslash is sure to hold none. So a file with one goes to the server as it is and psql never reads it."""
+    psql = ["psql", "-X", "-q", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-d", dsn]
+    if b"\\" not in path.read_bytes():
+        return run([*psql, "-f", str(path)])
+    sql = "\n" + DUMP_LINES.sub("", path.read_text(encoding="utf-8"))  # psql reads -c as a command only when "\" comes first
+    if len(sql.encode()) > MAX_DIRECT:
+        raise RuntimeError(f"{path.name} was not run: it holds a backslash and is too long to send in one piece. Split it.")
+    version = re.search(r"\d+", run(["psql", "--version"]))
+    if not version or int(version[0]) < 15:
+        raise RuntimeError(f"{path.name} was not run: it holds a backslash, which needs psql 15 or newer here.")
+    try:
+        return run([*psql, "-c", sql])
+    except RuntimeError as e:
+        raise RuntimeError(f"{path.name}: {e} (a file with a backslash runs as one transaction, without psql commands)") from None
 
 
 def start_docker(image: str) -> tuple[str, str]:

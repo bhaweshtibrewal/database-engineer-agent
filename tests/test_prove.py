@@ -65,16 +65,31 @@ def test_settings_of_the_computer_cannot_redirect_it():
         pv.os.environ.update(old)
 
 
-def test_a_sql_file_holds_plain_sql_only():
-    bad = ["\\connect x", "select 1; \\c prod", "\\! ls", "\\i /etc/hosts", "\\ir a.sql", "\\o out", "select 1 \\g |sh", "\\copy a to b",
-           "\\set x `ls`", "\\setenv A b", "\\w f", "\\restrict `ls`", "\\restrict a \\! ls", "/* a */ \\! ls", "/* /* */ */ \\! ls",
-           "select '--'; \\! ls", "select 'it''s'; \\! ls", "select $$a$$; \\! ls", "select \"a\"; \\! ls", "select 'open \\! ls",
-           "set standard_conforming_strings = off; select 'a\\'; \\! ls", "select e'a\\''; \\! ls", "select a$b$; \\! ls --$b$"]
-    good = ["select 'a\\nb';", "\\restrict abc\nselect 1;\n\\unrestrict abc", "-- \\! ls", "/* \\! ls /* \\c */ */ select 1;", "select e'a\\'b\\n';",
-            "create function f() returns text language sql as $f$ select '\\d+' $f$;", "do $$ begin perform '\\w'; end $$;",
-            "copy a from stdin;\n1\t\\N\n\\.\n", "SET standard_conforming_strings = on;\nselect 'a\\b';", ""]
-    assert [x for x in bad if not pv.psql_command(x)] == []
-    assert [(x, pv.psql_command(x)) for x in good if pv.psql_command(x)] == []
+def test_a_file_with_a_backslash_never_reaches_the_psql_reader():
+    def body(tmp):
+        keep, seen = pv.run, []
+        pv.run = lambda cmd, **kw: "psql (PostgreSQL) 17.2" if cmd[1] == "--version" else seen.append(cmd) or ""
+        try:
+            f = pathlib.Path("a.sql")
+            for sql in ("\\! ls", "select 1; \\i /etc/hosts", "select 'a\\d'", "\\restrict abc\nselect 1;\n\\unrestrict abc\n"):
+                f.write_text(sql)
+                pv.psql_file("postgresql://localhost/x", f)
+                assert "-f" not in seen[-1] and seen[-1][-2] == "-c" and seen[-1][-1].startswith("\n"), sql
+            assert seen[-1][-1].split() == ["select", "1;"]
+            f.write_text("select 1;")
+            pv.psql_file("postgresql://localhost/x", f)
+            assert seen[-1][-2:] == ["-f", "a.sql"]
+            for text, answer in (("select '\\';" + " " * pv.MAX_DIRECT, "17.2"), ("select '\\';", "psql (PostgreSQL) 14.9")):
+                f.write_text(text)
+                pv.run = lambda cmd, **kw: answer
+                try:
+                    pv.psql_file("postgresql://localhost/x", f)
+                    raise AssertionError("it ran")
+                except RuntimeError as e:
+                    assert "was not run" in str(e)
+        finally:
+            pv.run = keep
+    _in_empty_dir(body)
 
 
 def test_refuses_remote_dsn():
@@ -282,6 +297,19 @@ def test_supabase_setup_on_a_real_postgres():
                 code, out = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}", "--setup", "supabase"])
                 again = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}"])
                 assert again[0] == 2 and "already holds" in again[1], again
+                # The real psql: no command starts, plain backslashes and more than one result come through.
+                for sql in ("\\! touch ran.txt", "select 1; \\! touch ran.txt", "select 1 \\g ran.txt", "\\o ran.txt\nselect 1;",
+                            "copy members from stdin;\n/*\n\\.\n\\! touch ran.txt\n", "select $\u00e9$ ' $\u00e9$; \\! touch ran.txt",
+                            "select e'a'\n'\\''; \\! touch ran.txt --'"):
+                    pathlib.Path("trick.sql").write_text(sql, encoding="utf-8")
+                    try:
+                        pv.psql_file(f"postgresql://postgres@127.0.0.1:{port}/{db}", pathlib.Path("trick.sql"))
+                        raise AssertionError("no error for " + sql)
+                    except RuntimeError:
+                        assert not pathlib.Path("ran.txt").exists(), sql
+                pathlib.Path("fine.sql").write_text("select 'one', '7' ~ '^\\d$'; select 'two', 'x' ~ '^\\d$';")
+                got = pv.psql_file(f"postgresql://postgres@127.0.0.1:{port}/{db}", pathlib.Path("fine.sql"))
+                assert pv.parse_assertions(got) == [("one", True), ("two", False)], got
                 assert code == 0 and out.count("pass  ") == 4 and "schema diff: empty" in out, out
         finally:
             subprocess.run(["pg_ctl", "-D", "data", "-m", "immediate", "stop"], capture_output=True)
