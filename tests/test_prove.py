@@ -65,11 +65,16 @@ def test_settings_of_the_computer_cannot_redirect_it():
         pv.os.environ.update(old)
 
 
-def test_a_sql_file_cannot_leave_the_database():
-    for line in ("\\connect postgresql://db.example.org/prod", "select 1; \\c prod", "\\! ls"):
-        assert pv.LEAVES.search(line), line
-    for line in ("select 'a\\nb';", "\\restrict abc", "-- plain", "\\set x 1", "\\copyright"):
-        assert not pv.LEAVES.search(line), line
+def test_a_sql_file_holds_plain_sql_only():
+    bad = ["\\connect x", "select 1; \\c prod", "\\! ls", "\\i /etc/hosts", "\\ir a.sql", "\\o out", "select 1 \\g |sh", "\\copy a to b",
+           "\\set x `ls`", "\\setenv A b", "\\w f", "\\restrict `ls`", "\\restrict a \\! ls", "/* a */ \\! ls", "/* /* */ */ \\! ls",
+           "select '--'; \\! ls", "select 'it''s'; \\! ls", "select $$a$$; \\! ls", "select \"a\"; \\! ls", "select 'open \\! ls",
+           "set standard_conforming_strings = off; select 'a\\'; \\! ls", "select e'a\\''; \\! ls", "select a$b$; \\! ls --$b$"]
+    good = ["select 'a\\nb';", "\\restrict abc\nselect 1;\n\\unrestrict abc", "-- \\! ls", "/* \\! ls /* \\c */ */ select 1;", "select e'a\\'b\\n';",
+            "create function f() returns text language sql as $f$ select '\\d+' $f$;", "do $$ begin perform '\\w'; end $$;",
+            "copy a from stdin;\n1\t\\N\n\\.\n", "SET standard_conforming_strings = on;\nselect 'a\\b';", ""]
+    assert [x for x in bad if not pv.psql_command(x)] == []
+    assert [(x, pv.psql_command(x)) for x in good if pv.psql_command(x)] == []
 
 
 def test_refuses_remote_dsn():
@@ -184,7 +189,7 @@ def _fake(calls, error=None):
         return "ok|t\n"
 
     pv.psql_file = psql_file
-    pv.run = lambda cmd, **kw: "0" if pv.TABLES in cmd else calls.append(cmd[0]) or ""
+    pv.run = lambda cmd, **kw: "0" if pv.OBJECTS in cmd else calls.append(cmd[0]) or ""
 
     def back():
         pv.psql_file, pv.run = keep
@@ -209,7 +214,7 @@ def test_setup_runs_before_the_first_migration():
     _in_empty_dir(body)
 
 
-def test_a_database_with_tables_is_not_touched():
+def test_a_database_that_is_not_empty_is_not_touched():
     def body(tmp):
         _project()
         for answer in ("3", ""):  # tables found, or no clear answer

@@ -8,7 +8,7 @@ All notable changes to Database Engineer are listed here. Versions follow semant
 - `--setup FILE` runs your own file first, for other roles or schemas.
 - A failed SQL file now prints one clear line and exits 1. When a Supabase role is missing it names the flag to add.
 - Fixed: `prove.py --dsn` could reach a database on another computer through a second host, `?host=`, a `#` or a setting such as `PGHOSTADDR`. It now takes one plain local address only.
-- `prove.py --dsn` looks first and stops when the database already holds tables, because localhost can be a tunnel to a real one. SQL files with `\connect`, `\copy` or `\!` are refused.
+- `prove.py --dsn` looks first and stops when the database already holds a table, view, function, type or schema, because localhost can be a tunnel to a real one. SQL files run only when they hold plain SQL: psql commands such as `\connect`, `\i` or `\!` are refused.
 - The tests run the whole proof on a real local Postgres where one is installed and say so when they skip it.
 
 ## v0.4.0

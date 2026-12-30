@@ -99,7 +99,8 @@ the user can save as project knowledge and paste into the next chat.
 4. **Prove it locally.** Run `python3 scripts/prove.py` against a throwaway Postgres (Docker, or `--dsn` for an empty local
    throwaway database). On Supabase add `--setup supabase`: a plain Postgres has no `anon`, `authenticated` or
    `service_role` and no `auth.uid()`, so the first grant would fail. For other roles pass your own file with
-   `--setup FILE`. It applies, asserts, rolls back and diffs the schema. Assert the result, not only "it ran": rows each role can read and write, privileges with
+   `--setup FILE`. It applies, asserts, rolls back and diffs the schema. It does not judge the
+   SQL: read files from other people first and use Docker for them. Assert the result, not only "it ran": rows each role can read and write, privileges with
    `has_table_privilege` and `has_column_privilege` and policy behaviour as tenant A and tenant B. For functions that
    race, run two sessions at once and assert one effect.
 5. **Write the rollback.** A separate SQL file that undoes the migration. Prove it: apply, roll back, compare the schema

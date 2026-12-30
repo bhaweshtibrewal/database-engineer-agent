@@ -72,10 +72,43 @@ LOCAL_DSN = re.compile(r"postgres(?:ql)?://(?:[^@/?#,\s]*@)?(?:localhost|127\.0\
 SAFE_OPTIONS = {"sslmode", "application_name", "connect_timeout", "client_encoding"}
 # Settings of the computer that can send a local address somewhere else.
 REDIRECTS = ("PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGSERVICEFILE", "PGDATABASE")
-# psql commands in a SQL file that would leave the throwaway database or start a program.
-LEAVES = re.compile(r"\\(?:c|connect|!|copy)(?![a-z])", re.IGNORECASE)
-TABLES = """select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
- where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'"""
+# The psql commands a SQL file may hold: what pg_dump writes, the end of COPY data and an empty value in it. Every other one is
+# refused, because psql commands can open files, start programs or connect elsewhere.
+PSQL_OK = re.compile(r"\\(?:restrict|unrestrict)[ \t]+\w+[ \t]*(?=\r?\n|$)|\\\.|\\N")
+QUOTED = re.compile(r"""--[^\n]*|(?<![\w$])[eE]'(?:[^'\\]|\\.|'')*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|(?<![\w$])\$(?P<tag>[A-Za-z_]\w*)?\$.*?\$(?(tag)(?P=tag))\$""", re.S)
+# Anything a person or a tool made: tables, views, sequences, functions, types and schemas.
+OBJECTS = """with s as (select oid from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema')
+ select (select count(*) from pg_class where relnamespace in (select oid from s))
+ + (select count(*) from pg_proc where pronamespace in (select oid from s))
+ + (select count(*) from pg_type where typnamespace in (select oid from s))
+ + (select count(*) from s) - (select count(*) from pg_namespace where nspname = 'public')"""
+
+
+def psql_command(sql: str) -> str | None:
+    """The first psql command in a SQL file that is not on the short list, or None. Unclear quoting counts as a command."""
+    if "\\" in sql and "standard_conforming_strings" in sql.lower().replace("standard_conforming_strings = on", ""):
+        return "standard_conforming_strings (it changes what a backslash means)"
+    i, n = 0, len(sql)
+    while i < n:
+        if sql.startswith("/*", i):  # comments may sit inside each other
+            depth, i = 1, i + 2
+            while i < n and depth:
+                step = {"/*": 1, "*/": -1}.get(sql[i:i + 2], 0)
+                depth, i = depth + step, i + (2 if step else 1)
+            continue
+        m = QUOTED.match(sql, i)
+        if m:
+            i = m.end()
+        elif sql[i] == "\\":
+            m = PSQL_OK.match(sql, i)
+            if not m:
+                return sql[i:].split(None, 1)[0][:20]
+            i = m.end()
+        elif sql[i] in "'\"":
+            return "a quote that is never closed"
+        else:
+            i += 1
+    return None
 
 
 def is_local_dsn(dsn: str) -> bool:
@@ -99,9 +132,10 @@ def run(cmd: list[str], dsn: str | None = None, check: bool = True) -> str:
 
 
 def psql_file(dsn: str, path: Path) -> str:
-    bad = LEAVES.search(path.read_text(encoding="utf-8", errors="replace"))
+    bad = psql_command(path.read_text(encoding="utf-8", errors="replace"))
     if bad:
-        raise RuntimeError(f"{path.name} holds the psql command {bad[0]}, which can leave the throwaway database. Take it out and run again.")
+        raise RuntimeError(f"{path.name} was not run: it holds {bad}. Only plain SQL is run here, because psql commands can open files, "
+                           "start programs or connect elsewhere.")
     return run(["psql", "-X", "-q", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-d", dsn, "-f", str(path)])
 
 
@@ -194,12 +228,12 @@ def main(argv=None) -> int:
             return 2
         dsn = a.dsn
         try:  # localhost can be a tunnel to a real database, so an address alone is not enough
-            tables = int(run(["psql", "-X", "-A", "-t", "-d", dsn, "-c", TABLES]).strip())
+            found = int(run(["psql", "-X", "-A", "-t", "-d", dsn, "-c", OBJECTS]).strip())
         except (RuntimeError, ValueError) as e:
             print(f"Could not look into the database first: {e}")
             return 2
-        if tables:
-            print(f"Refusing: this database already holds {tables} table(s), so it is not an empty throwaway one. Nothing was run.")
+        if found:
+            print(f"Refusing: this database already holds {found} object(s), so it is not an empty throwaway one. Nothing was run.")
             return 2
     else:
         cid, dsn = start_docker(a.image)
