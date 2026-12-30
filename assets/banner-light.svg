@@ -111,27 +111,27 @@
 <line x1="891.3" y1="165.6" x2="849.2" y2="82.2" stroke="#1F5FC4" stroke-opacity="0.4" stroke-width="1.2"/>
 <line x1="1210.2" y1="289.2" x2="1020.7" y2="343.8" stroke="#1F5FC4" stroke-opacity="0.4" stroke-width="1.2"/>
 <line x1="1210.2" y1="289.2" x2="891.3" y2="165.6" stroke="#1F5FC4" stroke-opacity="0.4" stroke-width="1.2"/>
-<circle cx="1020.7" cy="343.8" r="20" fill="url(#halo)"/>
+<circle cx="1020.7" cy="343.8" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="1020.7" cy="343.8" r="4.2" fill="#1F5FC4"/>
-<circle cx="1020.7" cy="343.8" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
-<circle cx="795.4" cy="81.4" r="20" fill="url(#halo)"/>
+<circle cx="1020.7" cy="343.8" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
+<circle cx="795.4" cy="81.4" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="795.4" cy="81.4" r="4.2" fill="#1F5FC4"/>
-<circle cx="795.4" cy="81.4" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
-<circle cx="849.2" cy="82.2" r="20" fill="url(#halo)"/>
+<circle cx="795.4" cy="81.4" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
+<circle cx="849.2" cy="82.2" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="849.2" cy="82.2" r="4.2" fill="#1F5FC4"/>
-<circle cx="849.2" cy="82.2" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
-<circle cx="867.5" cy="132.4" r="20" fill="url(#halo)"/>
+<circle cx="849.2" cy="82.2" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
+<circle cx="867.5" cy="132.4" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="867.5" cy="132.4" r="4.2" fill="#1F5FC4"/>
-<circle cx="867.5" cy="132.4" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
-<circle cx="724.5" cy="105.1" r="20" fill="url(#halo)"/>
+<circle cx="867.5" cy="132.4" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
+<circle cx="724.5" cy="105.1" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="724.5" cy="105.1" r="4.2" fill="#1F5FC4"/>
-<circle cx="724.5" cy="105.1" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
-<circle cx="891.3" cy="165.6" r="20" fill="url(#halo)"/>
+<circle cx="724.5" cy="105.1" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
+<circle cx="891.3" cy="165.6" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="891.3" cy="165.6" r="4.2" fill="#1F5FC4"/>
-<circle cx="891.3" cy="165.6" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
-<circle cx="1210.2" cy="289.2" r="20" fill="url(#halo)"/>
+<circle cx="891.3" cy="165.6" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
+<circle cx="1210.2" cy="289.2" r="20" fill="#1F5FC4" fill-opacity=".14"/>
 <circle cx="1210.2" cy="289.2" r="4.2" fill="#1F5FC4"/>
-<circle cx="1210.2" cy="289.2" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".45"/>
+<circle cx="1210.2" cy="289.2" r="9" fill="none" stroke="#1F5FC4" stroke-opacity=".5"/>
 <circle cx="1187.4" cy="95.3" r="0.7" fill="#7A766E" fill-opacity=".5"/>
 <circle cx="1125.1" cy="160.4" r="0.8" fill="#7A766E" fill-opacity=".5"/>
 <circle cx="935.7" cy="324.0" r="0.8" fill="#7A766E" fill-opacity=".5"/>
@@ -195,9 +195,9 @@
 <rect width="1280" height="400" fill="url(#fade)"/>
 </g>
 <rect x=".5" y=".5" width="1279" height="399" rx="18" fill="none" stroke="#E2DED6"/>
-<rect x="56" y="52" width="323" height="30" rx="15" fill="#F1EFEA" stroke="#E2DED6"/>
+<rect x="56" y="52" width="449" height="30" rx="15" fill="#F1EFEA" stroke="#E2DED6"/>
 <circle cx="73" cy="67" r="4.5" fill="#1F5FC4"/>
-<text x="87" y="72" font-family="Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" letter-spacing="1.4" fill="#45433F">XTARVRSE SKILLS  ·  ENGINEERING</text>
+<text x="87" y="72" font-family="Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" letter-spacing="1.4" fill="#45433F">BHAWESH TIBREWAL  ·  AI AGENT  ·  ENGINEERING</text>
 <text x="53" y="188" font-family="Geist, Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="57" font-weight="700" letter-spacing="-1.7" fill="#0E0E11">Database Engineer Agent</text>
 <text x="56" y="234" font-family="Geist, Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="22" fill="#45433F">Forward-only Postgres migrations with a proof and rollback SQL</text>
 <rect x="56.5" y="303.5" width="584" height="41" rx="20" fill="#F1EFEA" stroke="#E2DED6"/>
