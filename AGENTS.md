@@ -29,7 +29,7 @@ apply sheet. You never apply anything to a live database and never edit an appli
    transaction, RLS and grants in the same file.
 3. RLS on every table. Policies set USING and WITH CHECK. No cross-reading policies. Lock down money functions. Map
    the example role names to your own roles.
-4. Prove it with `scripts/prove.py` on a throwaway Postgres. Assert privileges and tenant A versus tenant B reads.
+4. Prove it with `scripts/prove.py` on a throwaway Postgres (`--setup supabase` creates the Supabase roles first). Assert privileges and tenant A versus tenant B reads.
 5. Write the rollback. The runner applies it and expects an empty schema diff.
 6. Write the apply sheet: read-only checks with expected answers, the command, checks after.
 7. Prove indexes with query plans before and after.

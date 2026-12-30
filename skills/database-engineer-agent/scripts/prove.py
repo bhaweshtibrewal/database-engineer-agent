@@ -5,6 +5,7 @@ It never touches a shared database: it refuses any host that is not local.
 
 Flow:
   1. Start a throwaway Postgres in Docker (or use --dsn for a local throwaway database you made).
+     With --setup, run that file first: roles and schemas your migrations expect to find.
   2. Apply every migration before the new one, in file-name order. Dump the schema ("before").
   3. Apply the new migration. Run the assertions file. Each assertion query returns rows of (name, ok).
   4. Apply the rollback. Dump the schema ("after"). The diff with "before" must be empty.
@@ -17,6 +18,8 @@ Example assertions file:
 Usage:
     python3 prove.py --migrations migrations --new migrations/031_invoices.sql \
         --assert proofs/031_assert.sql --rollback proofs/031_rollback.sql
+Supabase: a plain Postgres has no anon, authenticated or service_role and no auth.uid(). Add --setup supabase to create
+stand-ins (scripts/supabase_setup.sql) or --setup FILE for your own. On a --dsn server the roles stay after the run.
 Needs psql and pg_dump on PATH, plus Docker unless --dsn is given.
 """
 from __future__ import annotations
@@ -97,6 +100,20 @@ def start_docker(image: str) -> tuple[str, str]:
     raise RuntimeError("Postgres did not become ready in 60 seconds")
 
 
+SUPABASE_SETUP = Path(__file__).resolve().with_name("supabase_setup.sql")
+MISSING = re.compile(r'role "(?:anon|authenticated|service_role)" does not exist|schema "auth" does not exist')
+
+
+def setup_file(value: str | None) -> Path | None:
+    """--setup supabase is the file beside this script. Anything else is a path."""
+    if not value:
+        return None
+    path = SUPABASE_SETUP if value == "supabase" else Path(value)
+    if not path.is_file():
+        raise ValueError(f"setup file not found: {value}")
+    return path
+
+
 MEMBER = "database-engineer-agent"
 
 
@@ -141,10 +158,16 @@ def main(argv=None) -> int:
     ap.add_argument("--assert", dest="assertions", required=True)
     ap.add_argument("--rollback", required=True)
     ap.add_argument("--dsn", help="a LOCAL throwaway database; default: start one in Docker")
+    ap.add_argument("--setup", help="SQL file to run before the first migration (the word supabase uses the file that ships with this script)")
     ap.add_argument("--image", default=None, help="Postgres image (profile key postgres_image, default postgres:16)")
     ap.add_argument("--profile", default=".crew/profile.md", help="crew profile with project facts (default .crew/profile.md; a missing file is fine)")
     a = ap.parse_args(argv)
     a.image = _pick(a.image, load_profile(a.profile), "postgres_image", str, "postgres:16")
+    try:
+        setup = setup_file(a.setup)
+    except ValueError as e:
+        print(e)
+        return 2
     cid = None
     if a.dsn:
         if not is_local_dsn(a.dsn):
@@ -155,6 +178,8 @@ def main(argv=None) -> int:
         cid, dsn = start_docker(a.image)
     print(f"Throwaway database: {mask(dsn)}")
     try:
+        if setup:
+            psql_file(dsn, setup)
         for m in ordered_migrations(a.migrations, a.new):
             psql_file(dsn, m)
         before = run(["pg_dump", "--schema-only", "-d", dsn])
@@ -171,6 +196,11 @@ def main(argv=None) -> int:
         if not results:
             print("FAIL  the assertions file returned no rows")
         return 1 if bad else 0
+    except RuntimeError as e:
+        print(f"FAIL  {e}")
+        if MISSING.search(str(e)) and not setup:
+            print("This is a plain Postgres. Your SQL names Supabase roles or its auth schema. Run again with --setup supabase.")
+        return 1
     finally:
         if cid:
             subprocess.run(["docker", "stop", cid], capture_output=True)

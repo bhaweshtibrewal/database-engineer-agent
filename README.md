@@ -11,7 +11,7 @@
 
 Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-licence-dark.svg"><img src="assets/badge-licence-light.svg" alt="Licence: APACHE-2.0" height="30"></picture></a> <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-version-dark.svg"><img src="assets/badge-version-light.svg" alt="Version: 0.4.0" height="30"></picture></a> <a href="https://www.npmjs.com/package/bhaweshtibrewal-crew"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-mcp-dark.svg"><img src="assets/badge-mcp-light.svg" alt="Mcp: ON NPM" height="30"></picture></a> <a href="https://bhaweshtibrewal.com/ai-agents/database-engineer-agent/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-site-dark.svg"><img src="assets/badge-site-light.svg" alt="Website of the crew" height="30"></picture></a>
+<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-licence-dark.svg"><img src="assets/badge-licence-light.svg" alt="Licence: APACHE-2.0" height="30"></picture></a> <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-version-dark.svg"><img src="assets/badge-version-light.svg" alt="Version: 0.4.1" height="30"></picture></a> <a href="https://www.npmjs.com/package/bhaweshtibrewal-crew"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-mcp-dark.svg"><img src="assets/badge-mcp-light.svg" alt="Mcp: ON NPM" height="30"></picture></a> <a href="https://bhaweshtibrewal.com/ai-agents/database-engineer-agent/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-site-dark.svg"><img src="assets/badge-site-light.svg" alt="Website of the crew" height="30"></picture></a>
 
 <h3><a href="#quick-install">Install</a> &nbsp;·&nbsp; <a href="https://github.com/bhaweshtibrewal/ai-agents">The whole AI crew</a></h3>
 
@@ -59,7 +59,7 @@ The Database Engineer agent makes Postgres schema changes that are proven, rever
    names map to plain Postgres or Supabase.
 3. **Zero downtime.** Lock and statement timeouts, expand then contract and safe NOT NULL.
 4. **Proof runner.** `prove.py` starts a throwaway Postgres, applies, runs assertions, rolls back and diffs the schema.
-   It refuses any non-local database.
+   It refuses any non-local database. `--setup supabase` creates stand-in Supabase roles and auth functions first.
 5. **Rollback and apply sheet.** A proven rollback and a read-only-first sheet for the human who applies it.
 6. **Migration hygiene.** Reserved numbers for parallel builders, a recorded history for every manual apply,
    whole-body function replacements and typed tenant ids.
@@ -273,6 +273,7 @@ Installer commands change between versions. If one fails, check it against your 
 ```text
 skills/database-engineer-agent/SKILL.md          the workflow (Agent Skills format)
 skills/database-engineer-agent/scripts/prove.py  the throwaway Postgres proof runner
+skills/database-engineer-agent/scripts/supabase_setup.sql  stand-in Supabase roles for a proof run
 skills/database-engineer-agent/references/apply-sheet-template.md   reference
 skills/database-engineer-agent/references/migration-template.md   reference
 skills/database-engineer-agent/references/rls-and-grants.md   reference

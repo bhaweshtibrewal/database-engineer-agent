@@ -82,3 +82,156 @@ def test_runs_with_no_crew_folder_and_reads_profile():
         assert pv._pick(None, facts, "postgres_image", str, "postgres:16") == "postgres:17"
         assert pv._pick("postgres:15", facts, "postgres_image", str, "postgres:16") == "postgres:15"
     _in_empty_dir(body)
+
+
+# Supabase-style migrations name roles that a plain Postgres does not have.
+
+ARGS = ["--migrations", "m", "--new", "m/002_hide.sql", "--assert", "assert.sql", "--rollback", "rollback.sql", "--profile", "none.md"]
+FILES = {
+    "m/001_members.sql": """create schema private;
+create table public.members (tenant_id int not null, user_id uuid not null references auth.users(id));
+create table public.projects (id int primary key, tenant_id int not null, name text, webhook_secret text);
+alter table public.members enable row level security;
+alter table public.projects enable row level security;
+create function private.my_tenant_ids() returns setof int language sql stable security definer set search_path = '' as
+$$ select tenant_id from public.members where user_id = auth.uid() $$;
+revoke all on function private.my_tenant_ids() from public;
+grant usage on schema private to authenticated;
+grant execute on function private.my_tenant_ids() to authenticated;
+revoke all on table public.projects from anon, authenticated;
+grant select on table public.projects to authenticated;
+create policy projects_read on public.projects for select using (tenant_id in (select private.my_tenant_ids()));
+""",
+    "m/002_hide.sql": """begin;
+revoke select on table public.projects from anon, authenticated;
+grant select (id, tenant_id, name) on public.projects to authenticated;
+commit;
+""",
+    "assert.sql": """begin;
+insert into auth.users (id) values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+insert into public.members values (1, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), (2, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+insert into public.projects values (1, 1, 'a', 'x'), (2, 2, 'b', 'y'), (3, 2, 'c', 'z');
+select 'anon has no select on projects', not has_table_privilege('anon', 'public.projects', 'select');
+select 'a new table is open to anon until it is revoked', has_table_privilege('anon', 'public.members', 'select');
+set local role authenticated;
+set local request.jwt.claims = '{"sub": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "role": "authenticated"}';
+select 'tenant A reads 1 row', count(id) = 1 from public.projects;
+set local request.jwt.claims = '{"sub": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "role": "authenticated"}';
+select 'tenant B reads 2 rows and none of A', count(id) = 2 and bool_and(tenant_id = 2) from public.projects;
+rollback;
+""",
+    "rollback.sql": """begin;
+revoke select on table public.projects from authenticated;
+grant select on table public.projects to authenticated;
+commit;
+""",
+}
+
+
+def _run(argv):
+    import contextlib
+    import io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = pv.main(argv)
+    return code, out.getvalue()
+
+
+def _project():
+    for name, text in FILES.items():
+        p = pathlib.Path(name)
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(text)
+
+
+def _fake(calls, error=None):
+    """Swap psql and pg_dump for a recorder. Returns the function that puts them back."""
+    keep = pv.psql_file, pv.run
+
+    def psql_file(dsn, path):
+        calls.append(pathlib.Path(path).name)
+        if error and pathlib.Path(path).name == "001_members.sql":
+            raise RuntimeError(error)
+        return "ok|t\n"
+
+    pv.psql_file = psql_file
+    pv.run = lambda cmd, **kw: calls.append(cmd[0]) or ""
+
+    def back():
+        pv.psql_file, pv.run = keep
+    return back
+
+
+LOCAL = ["--dsn", "postgresql://postgres@127.0.0.1:1/x"]
+
+
+def test_setup_runs_before_the_first_migration():
+    def body(tmp):
+        _project()
+        pathlib.Path("mine.sql").write_text("select 1;")
+        for setup, name in (("supabase", "supabase_setup.sql"), ("mine.sql", "mine.sql")):
+            calls = []
+            back = _fake(calls)
+            try:
+                assert _run(ARGS + LOCAL + ["--setup", setup])[0] == 0
+            finally:
+                back()
+            assert calls[:4] == [name, "001_members.sql", "pg_dump", "002_hide.sql"], calls
+    _in_empty_dir(body)
+
+
+def test_a_missing_role_gives_the_way_out():
+    def body(tmp):
+        _project()
+        back = _fake([], 'psql failed: ERROR:  role "anon" does not exist')
+        try:
+            code, out = _run(ARGS + LOCAL)
+        finally:
+            back()
+        assert code == 1 and "--setup supabase" in out and 'role "anon" does not exist' in out
+    _in_empty_dir(body)
+
+
+def test_a_missing_setup_file_stops_before_the_database():
+    def body(tmp):
+        _project()
+        calls = []
+        back = _fake(calls)
+        try:
+            code, out = _run(ARGS + LOCAL + ["--setup", "nowhere.sql"])
+        finally:
+            back()
+        assert code == 2 and "nowhere.sql" in out and calls == []
+    _in_empty_dir(body)
+
+
+def test_supabase_setup_on_a_real_postgres():
+    """Runs only where the Postgres server programs are on PATH. Local, no Docker, no network."""
+    import shutil
+    import socket
+    import subprocess
+    if not all(shutil.which(x) for x in ("initdb", "pg_ctl", "psql", "pg_dump")):
+        print("skipped the real Postgres run: initdb is not on PATH")
+        return
+
+    def body(tmp):
+        _project()
+        if subprocess.run(["initdb", "-D", "data", "-U", "postgres", "-A", "trust"], capture_output=True).returncode:
+            print("skipped the real Postgres run: initdb did not work here")
+            return
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        opts = f"-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
+        subprocess.run(["pg_ctl", "-D", "data", "-o", opts, "-l", "log", "-w", "start"], check=True, stdout=subprocess.DEVNULL)
+        try:
+            dsn = ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/postgres"]
+            code, out = _run(ARGS + dsn)
+            assert code == 1 and "--setup supabase" in out, out
+            for db in ("one", "two"):
+                subprocess.run(["psql", "-qX", "-d", dsn[1], "-c", f"create database {db}"], check=True)
+                code, out = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}", "--setup", "supabase"])
+                assert code == 0 and out.count("pass  ") == 4 and "schema diff: empty" in out, out
+        finally:
+            subprocess.run(["pg_ctl", "-D", "data", "-m", "immediate", "stop"], capture_output=True)
+    _in_empty_dir(body)

@@ -46,7 +46,7 @@ commit;
 
 ```
 python3 scripts/prove.py --migrations migrations --new migrations/031_hide_webhook_secret.sql \
-  --assert proofs/031_assert.sql --rollback proofs/031_rollback.sql
+  --assert proofs/031_assert.sql --rollback proofs/031_rollback.sql --setup supabase
 pass  authenticated cannot read webhook_secret
 pass  authenticated can still read name
 pass  anon has no select on projects

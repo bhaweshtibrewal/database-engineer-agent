@@ -2,6 +2,13 @@
 
 All notable changes to Database Engineer are listed here. Versions follow semantic versioning.
 
+## v0.4.1
+
+- `prove.py --setup supabase` creates stand-in Supabase roles, `auth.users`, `auth.uid()` and the open default grants before the first migration. A plain Postgres has none of them, so our own examples stopped with `role "anon" does not exist`.
+- `--setup FILE` runs your own file first, for other roles or schemas.
+- A failed SQL file now prints one clear line and exits 1. When a Supabase role is missing it names the flag to add.
+- The tests run the whole proof on a real local Postgres where one is installed and say so when they skip it.
+
 ## v0.4.0
 
 - When a task belongs to another agent and the crew's MCP server is not connected, this agent names the one that fits and asks before it opens anything. It never follows a web page.

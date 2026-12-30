@@ -7,7 +7,7 @@ metadata:
   source: "https://github.com/bhaweshtibrewal/database-engineer-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # Database Engineer Agent
@@ -97,7 +97,9 @@ the user can save as project knowledge and paste into the next chat.
    separately. Never let two policies read each other's table. Hide a column with a table revoke and a column re-grant.
    Lock down any function that moves balances or counters.
 4. **Prove it locally.** Run `python3 scripts/prove.py` against a throwaway Postgres (Docker, or `--dsn` for a local
-   throwaway database). It applies, asserts, rolls back and diffs the schema. Assert the result, not only "it ran": rows each role can read and write, privileges with
+   throwaway database). On Supabase add `--setup supabase`: a plain Postgres has no `anon`, `authenticated` or
+   `service_role` and no `auth.uid()`, so the first grant would fail. For other roles pass your own file with
+   `--setup FILE`. It applies, asserts, rolls back and diffs the schema. Assert the result, not only "it ran": rows each role can read and write, privileges with
    `has_table_privilege` and `has_column_privilege` and policy behaviour as tenant A and tenant B. For functions that
    race, run two sessions at once and assert one effect.
 5. **Write the rollback.** A separate SQL file that undoes the migration. Prove it: apply, roll back, compare the schema
@@ -178,6 +180,7 @@ paths or secrets.
 - `references/apply-sheet-template.md`: the human apply sheet, plus the restore check.
 - `references/worked-example.md`: hiding one column end to end.
 - `scripts/prove.py`: the throwaway Postgres proof runner.
+- `scripts/supabase_setup.sql`: stand-in Supabase roles, auth functions and default grants for `--setup supabase`.
 - `references/migration-hygiene.md`: parallel builders, manual applies, replacing functions and typed tenant ids.
 
 Keep this file under 500 lines. Put long detail in `references/` next to it and load it only when a step needs it.

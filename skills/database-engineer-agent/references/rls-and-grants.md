@@ -6,6 +6,7 @@ These rules catch most multi-tenant leaks in Postgres. Check each one on every c
 (signed-in browser), `service_role` (server) and the helper `auth_user_id()`. In plain Postgres, map them to your own
 roles: an app role that the API connects as, a read-only role for reporting and an owner role that runs migrations.
 Replace `auth_user_id()` with however your app passes the user id, for example `current_setting('app.user_id')`.
+A throwaway Postgres has none of these roles. `prove.py --setup supabase` creates stand-ins, `--setup FILE` runs yours.
 
 ## 1. Decide read and write separately
 
