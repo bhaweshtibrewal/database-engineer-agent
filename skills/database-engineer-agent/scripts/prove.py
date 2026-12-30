@@ -104,7 +104,7 @@ def run(cmd: list[str], dsn: str | None = None, check: bool = True) -> str:
 
 
 def psql_file(dsn: str, path: Path) -> str:
-    """Run a SQL file. psql acts on backslash commands, which can open files, start programs or connect elsewhere, and only a
+    """Run a SQL file. psql acts on backslash commands, which can open files, start programs or connect elsewhere. Only a
     file without a single backslash is sure to hold none. So a file with one goes to the server as it is and psql never reads it."""
     psql = ["psql", "-X", "-q", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-d", dsn]
     if b"\\" not in path.read_bytes():
