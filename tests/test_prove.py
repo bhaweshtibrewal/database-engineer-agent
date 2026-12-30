@@ -43,6 +43,35 @@ def test_only_local_dsn_and_mask():
     assert "***" in pv.mask("postgresql://app:not-a-real-pass@localhost/x")
 
 
+def test_only_a_plain_local_address_counts_as_local():
+    good = ["postgresql://localhost/x", "postgres://me:pw@127.0.0.1:5433/x", "postgresql://me@[::1]:5432/x?sslmode=disable"]
+    bad = ["postgresql://localhost/x?host=db.example.org", "postgresql://localhost/x?hostaddr=203.0.113.9",
+           "postgresql://localhost:5432,db.example.org:5432/x", "postgresql://localhost/x#?host=db.example.org",
+           "postgresql://localhost/x?sslmode=disable&service=prod", "postgresql://localhost/x?%68ost=db.example.org",
+           "postgresql://a@localhost" + "@db.example.org/x", "host=localhost dbname=x", "postgresql:///x", "x", "",
+           "postgresql://localhost.example.org/x", "postgresql://localhost/x\n?host=db.example.org"]
+    assert [d for d in good if not pv.is_local_dsn(d)] == []
+    assert [d for d in bad if pv.is_local_dsn(d)] == []
+
+
+def test_settings_of_the_computer_cannot_redirect_it():
+    old = dict(pv.os.environ)
+    try:
+        pv.os.environ.update(PGHOSTADDR="203.0.113.9", PGSERVICE="prod", PGPASSWORD="kept")
+        env = pv.local_env()
+        assert "PGHOSTADDR" not in env and "PGSERVICE" not in env and env["PGPASSWORD"] == "kept"
+    finally:
+        pv.os.environ.clear()
+        pv.os.environ.update(old)
+
+
+def test_a_sql_file_cannot_leave_the_database():
+    for line in ("\\connect postgresql://db.example.org/prod", "select 1; \\c prod", "\\! ls"):
+        assert pv.LEAVES.search(line), line
+    for line in ("select 'a\\nb';", "\\restrict abc", "-- plain", "\\set x 1", "\\copyright"):
+        assert not pv.LEAVES.search(line), line
+
+
 def test_refuses_remote_dsn():
     assert pv.main(["--migrations", ".", "--new", "x.sql", "--assert", "a.sql", "--rollback", "r.sql",
                     "--dsn", "postgresql://db.example.org/prod"]) == 2
@@ -155,7 +184,7 @@ def _fake(calls, error=None):
         return "ok|t\n"
 
     pv.psql_file = psql_file
-    pv.run = lambda cmd, **kw: calls.append(cmd[0]) or ""
+    pv.run = lambda cmd, **kw: "0" if pv.TABLES in cmd else calls.append(cmd[0]) or ""
 
     def back():
         pv.psql_file, pv.run = keep
@@ -177,6 +206,21 @@ def test_setup_runs_before_the_first_migration():
             finally:
                 back()
             assert calls[:4] == [name, "001_members.sql", "pg_dump", "002_hide.sql"], calls
+    _in_empty_dir(body)
+
+
+def test_a_database_with_tables_is_not_touched():
+    def body(tmp):
+        _project()
+        for answer in ("3", ""):  # tables found, or no clear answer
+            calls = []
+            back = _fake(calls)
+            pv.run = lambda cmd, **kw: answer
+            try:
+                assert _run(ARGS + LOCAL)[0] == 2
+            finally:
+                back()
+            assert calls == [], calls
     _in_empty_dir(body)
 
 
@@ -231,6 +275,8 @@ def test_supabase_setup_on_a_real_postgres():
             for db in ("one", "two"):
                 subprocess.run(["psql", "-qX", "-d", dsn[1], "-c", f"create database {db}"], check=True)
                 code, out = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}", "--setup", "supabase"])
+                again = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}"])
+                assert again[0] == 2 and "already holds" in again[1], again
                 assert code == 0 and out.count("pass  ") == 4 and "schema diff: empty" in out, out
         finally:
             subprocess.run(["pg_ctl", "-D", "data", "-m", "immediate", "stop"], capture_output=True)

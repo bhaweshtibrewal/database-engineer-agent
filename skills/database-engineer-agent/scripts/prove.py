@@ -33,7 +33,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlparse
 
 NOISE = re.compile(r"^(--|SET |SELECT pg_catalog\.set_config|\\restrict|\\unrestrict)|^\s*$")
 
@@ -66,9 +65,26 @@ def schema_diff(before: str, after: str) -> list[str]:
             if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
 
 
+# The whole address has to fit this shape. libpq takes more than one host, a host after "?" and a "#" that URL parsers
+# read in another way, so anything that is not plainly this machine is refused, not interpreted.
+LOCAL_DSN = re.compile(r"postgres(?:ql)?://(?:[^@/?#,\s]*@)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?"
+                       r"(?:/[^/?#\s]*)?(?:\?(?P<query>[^#\s]*))?")
+SAFE_OPTIONS = {"sslmode", "application_name", "connect_timeout", "client_encoding"}
+# Settings of the computer that can send a local address somewhere else.
+REDIRECTS = ("PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGSERVICEFILE", "PGDATABASE")
+# psql commands in a SQL file that would leave the throwaway database or start a program.
+LEAVES = re.compile(r"\\(?:c|connect|!|copy)(?![a-z])", re.IGNORECASE)
+TABLES = """select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'"""
+
+
 def is_local_dsn(dsn: str) -> bool:
-    host = urlparse(dsn).hostname or ""
-    return host in ("localhost", "127.0.0.1", "::1")
+    m = LOCAL_DSN.fullmatch(dsn)
+    return bool(m) and all(o.split("=", 1)[0] in SAFE_OPTIONS for o in (m["query"] or "").split("&") if o)
+
+
+def local_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in REDIRECTS}
 
 
 def mask(dsn: str) -> str:
@@ -76,14 +92,16 @@ def mask(dsn: str) -> str:
 
 
 def run(cmd: list[str], dsn: str | None = None, check: bool = True) -> str:
-    env = dict(os.environ)
-    p = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    p = subprocess.run(cmd, capture_output=True, text=True, env=local_env())
     if check and p.returncode != 0:
         raise RuntimeError(f"{cmd[0]} failed: {p.stderr.strip()[:400]}")
     return p.stdout
 
 
 def psql_file(dsn: str, path: Path) -> str:
+    bad = LEAVES.search(path.read_text(encoding="utf-8", errors="replace"))
+    if bad:
+        raise RuntimeError(f"{path.name} holds the psql command {bad[0]}, which can leave the throwaway database. Take it out and run again.")
     return run(["psql", "-X", "-q", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-d", dsn, "-f", str(path)])
 
 
@@ -94,7 +112,7 @@ def start_docker(image: str) -> tuple[str, str]:
     port = run(["docker", "port", cid, "5432/tcp"]).strip().splitlines()[0].rsplit(":", 1)[1]
     dsn = f"postgresql://postgres@127.0.0.1:{port}/postgres"
     for _ in range(60):
-        if subprocess.run(["pg_isready", "-d", dsn], capture_output=True).returncode == 0:
+        if subprocess.run(["pg_isready", "-d", dsn], capture_output=True, env=local_env()).returncode == 0:
             return cid, dsn
         time.sleep(1)
     raise RuntimeError("Postgres did not become ready in 60 seconds")
@@ -171,9 +189,18 @@ def main(argv=None) -> int:
     cid = None
     if a.dsn:
         if not is_local_dsn(a.dsn):
-            print("Refusing: --dsn must point at localhost. This runner is for throwaway databases only.")
+            print("Refusing: --dsn must be one plain address on this computer, like postgresql://me@localhost:5432/scratch. "
+                  "This runner is for throwaway databases only.")
             return 2
         dsn = a.dsn
+        try:  # localhost can be a tunnel to a real database, so an address alone is not enough
+            tables = int(run(["psql", "-X", "-A", "-t", "-d", dsn, "-c", TABLES]).strip())
+        except (RuntimeError, ValueError) as e:
+            print(f"Could not look into the database first: {e}")
+            return 2
+        if tables:
+            print(f"Refusing: this database already holds {tables} table(s), so it is not an empty throwaway one. Nothing was run.")
+            return 2
     else:
         cid, dsn = start_docker(a.image)
     print(f"Throwaway database: {mask(dsn)}")

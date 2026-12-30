@@ -96,7 +96,7 @@ the user can save as project knowledge and paste into the next chat.
 3. **Policies and grants.** Follow `references/rls-and-grants.md`. RLS on for every table. Decide read and write
    separately. Never let two policies read each other's table. Hide a column with a table revoke and a column re-grant.
    Lock down any function that moves balances or counters.
-4. **Prove it locally.** Run `python3 scripts/prove.py` against a throwaway Postgres (Docker, or `--dsn` for a local
+4. **Prove it locally.** Run `python3 scripts/prove.py` against a throwaway Postgres (Docker, or `--dsn` for an empty local
    throwaway database). On Supabase add `--setup supabase`: a plain Postgres has no `anon`, `authenticated` or
    `service_role` and no `auth.uid()`, so the first grant would fail. For other roles pass your own file with
    `--setup FILE`. It applies, asserts, rolls back and diffs the schema. Assert the result, not only "it ran": rows each role can read and write, privileges with
