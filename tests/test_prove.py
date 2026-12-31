@@ -204,7 +204,7 @@ def _fake(calls, error=None):
         return "ok|t\n"
 
     pv.psql_file = psql_file
-    pv.run = lambda cmd, **kw: "0" if pv.OBJECTS in cmd else calls.append(cmd[0]) or ""
+    pv.run = lambda cmd, **kw: "0" if pv.OBJECTS in cmd else "f" if pv.POWER in cmd else calls.append(cmd[0]) or ""
 
     def back():
         pv.psql_file, pv.run = keep
@@ -289,12 +289,19 @@ def test_supabase_setup_on_a_real_postgres():
         opts = f"-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
         subprocess.run(["pg_ctl", "-D", "data", "-o", opts, "-l", "log", "-w", "start"], check=True, stdout=subprocess.DEVNULL)
         try:
-            dsn = ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/postgres"]
+            dsn = ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/postgres", "--superuser-ok"]
+            url = f"postgresql://{{}}@127.0.0.1:{port}/postgres"
+            subprocess.run(["psql", "-qX", "-d", dsn[1], "-c", "create role plain login; create role maker login createrole; "
+                            "create role runner login; grant pg_execute_server_program to runner; create role boss login; grant postgres to boss"], check=True)
+            power = lambda who: pv.run(["psql", "-XAt", "-d", url.format(who), "-c", pv.POWER]).strip()
+            assert [power(x) for x in ("postgres", "plain", "runner", "boss")] == ["t", "f", "t", "t"]
+            code, out = _run(ARGS + dsn[:2])
+            assert code == 2 and "--superuser-ok" in out and "Nothing was run" in out, out
             code, out = _run(ARGS + dsn)
             assert code == 1 and "--setup supabase" in out, out
             for db in ("one", "two"):
                 subprocess.run(["psql", "-qX", "-d", dsn[1], "-c", f"create database {db}"], check=True)
-                code, out = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}", "--setup", "supabase"])
+                code, out = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}", "--setup", "supabase", "--superuser-ok"])
                 again = _run(ARGS + ["--dsn", f"postgresql://postgres@127.0.0.1:{port}/{db}"])
                 assert again[0] == 2 and "already holds" in again[1], again
                 # The real psql: no command starts, plain backslashes and more than one result come through.
@@ -313,4 +320,70 @@ def test_supabase_setup_on_a_real_postgres():
                 assert code == 0 and out.count("pass  ") == 4 and "schema diff: empty" in out, out
         finally:
             subprocess.run(["pg_ctl", "-D", "data", "-m", "immediate", "stop"], capture_output=True)
+    _in_empty_dir(body)
+
+
+# Independent review of 2026-12-31.
+def test_a_check_that_answers_null_failed():
+    assert pv.parse_assertions("anon cannot read|t\nB sees 0 of A|\n") == [("anon cannot read", True), ("B sees 0 of A", False)]
+    assert pv.no_answer("a|t\nb|\nc|1\nf\nplain text\n") == 2
+
+    def body(tmp):
+        _project()
+        back = _fake([])
+        pv.psql_file = lambda dsn, path: "one|t\ntwo|\n"
+        try:
+            code, out = _run(ARGS + LOCAL)
+        finally:
+            back()
+        assert code == 1 and "FAIL  two" in out, out
+    _in_empty_dir(body)
+
+
+def _docker(ready):
+    """Stand-ins for docker, pg_isready, psql and pg_dump. Returns the list of docker calls and the function that puts all back."""
+    import types
+    keep, calls = (pv.subprocess, pv.shutil, pv.time), []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        out = {"run": "c1\n", "port": "127.0.0.1:5\n"}.get(cmd[1], "") if cmd[0] == "docker" else ""
+        return types.SimpleNamespace(returncode=0 if cmd[0] == "docker" or ready else 1, stdout=out, stderr="not here")
+    pv.subprocess = types.SimpleNamespace(run=run, DEVNULL=None)
+    pv.shutil = types.SimpleNamespace(which=lambda x: x)
+    pv.time = types.SimpleNamespace(sleep=lambda s: None)
+
+    def back():
+        pv.subprocess, pv.shutil, pv.time = keep
+    return calls, back
+
+
+def test_a_profile_cannot_choose_the_image_freely():
+    def body(tmp):
+        _project()
+        args = ARGS[:-1] + ["profile.md"]
+        for image, extra, ok in (("evil.example/pg:latest", [], False), ("postgres.evil.example/x", [], False), ("--privileged", [], False),
+                                 ("postgres:17-alpine", [], True), ("docker.io/library/postgres:16", [], True),
+                                 ("evil.example/pg:latest", ["--image", "mine/pg:1"], True)):
+            pathlib.Path("profile.md").write_text(f"postgres_image: {image}\n")
+            calls, back = _docker(ready=True)
+            try:
+                code, out = _run(args + extra)
+            finally:
+                back()
+            started = [c[-1] for c in calls if c[:2] == ["docker", "run"]]
+            assert started == ([extra[1] if extra else image] if ok else []), (image, started)
+            assert ok or code == 2 and "--image" in out, out
+    _in_empty_dir(body)
+
+
+def test_a_container_that_never_gets_ready_is_stopped():
+    def body(tmp):
+        _project()
+        calls, back = _docker(ready=False)
+        try:
+            code, out = _run(ARGS)
+        finally:
+            back()
+        assert code == 2 and "did not become ready" in out and ["docker", "stop", "c1"] in calls, (code, out)
     _in_empty_dir(body)

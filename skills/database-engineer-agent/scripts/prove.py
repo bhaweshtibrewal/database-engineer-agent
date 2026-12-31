@@ -20,7 +20,8 @@ Usage:
         --assert proofs/031_assert.sql --rollback proofs/031_rollback.sql
 Supabase: a plain Postgres has no anon, authenticated or service_role and no auth.uid(). Add --setup supabase to create
 stand-ins (scripts/supabase_setup.sql) or --setup FILE for your own. On a --dsn server the roles stay after the run.
-Needs psql and pg_dump on PATH, plus Docker unless --dsn is given.
+Needs psql and pg_dump on PATH, plus Docker unless --dsn is given. A --dsn login that is a superuser can start programs on your
+computer (copy ... from program), so it needs --superuser-ok. Exit code: 0 proved, 1 a check failed, 2 nothing was run.
 """
 from __future__ import annotations
 
@@ -47,15 +48,20 @@ def ordered_migrations(folder: str, new: str) -> list[Path]:
 
 
 def parse_assertions(text: str) -> list[tuple[str, bool]]:
-    """psql -A -t -F '|' output: one 'name|t' or 'name|f' per line."""
+    """psql -A -t -F '|' output: one 'name|t' or 'name|f' per line. 'name|' is an answer of NULL: that check proved nothing, so it failed."""
     out = []
     for line in text.splitlines():
         if "|" not in line:
             continue
         name, _, ok = line.rpartition("|")
-        if ok.strip() in ("t", "f"):
+        if ok.strip() in ("t", "f", ""):
             out.append((name.strip(), ok.strip() == "t"))
     return out
+
+
+def no_answer(text: str) -> int:
+    """Rows that could be a check but say something else than t or f, or give t or f without a name."""
+    return sum(1 for x in text.splitlines() if x.strip() in ("t", "f") or "|" in x and x.rpartition("|")[2].strip() not in ("t", "f", ""))
 
 
 def schema_diff(before: str, after: str) -> list[str]:
@@ -81,6 +87,14 @@ OBJECTS = """with s as (select oid from pg_namespace where nspname !~ '^pg_' and
  + (select count(*) from pg_proc where pronamespace in (select oid from s))
  + (select count(*) from pg_type where typnamespace in (select oid from s))
  + (select count(*) from s) - (select count(*) from pg_namespace where nspname = 'public')"""
+
+
+# May this login start programs on the computer (copy ... from program), itself or through a role it can take or give itself?
+POWER = """select coalesce(bool_or(pg_has_role(session_user, oid, 'member')), false)
+ or (select rolcreaterole and current_setting('server_version_num')::int < 160000 from pg_roles where rolname = session_user)
+ from pg_roles where rolsuper or rolname in ('pg_execute_server_program', 'pg_write_server_files')"""
+# The only image a profile may name. A profile can come with a cloned repo, and an image is a program.
+OFFICIAL = re.compile(r"(?:docker\.io/)?(?:library/)?postgres(?::[\w.-]{1,128})?(?:@sha256:[0-9a-f]{64})?")
 
 
 def is_local_dsn(dsn: str) -> bool:
@@ -125,13 +139,17 @@ def start_docker(image: str) -> tuple[str, str]:
     if not shutil.which("docker"):
         raise RuntimeError("Docker not found. Pass --dsn for a local throwaway database instead.")
     cid = run(["docker", "run", "-d", "--rm", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-p", "127.0.0.1::5432", image]).strip()
-    port = run(["docker", "port", cid, "5432/tcp"]).strip().splitlines()[0].rsplit(":", 1)[1]
-    dsn = f"postgresql://postgres@127.0.0.1:{port}/postgres"
-    for _ in range(60):
-        if subprocess.run(["pg_isready", "-d", dsn], capture_output=True, env=local_env()).returncode == 0:
-            return cid, dsn
-        time.sleep(1)
-    raise RuntimeError("Postgres did not become ready in 60 seconds")
+    try:
+        port = run(["docker", "port", cid, "5432/tcp"]).strip().splitlines()[0].rsplit(":", 1)[1]
+        dsn = f"postgresql://postgres@127.0.0.1:{port}/postgres"
+        for _ in range(60):
+            if subprocess.run(["pg_isready", "-d", dsn], capture_output=True, env=local_env()).returncode == 0:
+                return cid, dsn
+            time.sleep(1)
+        raise RuntimeError("Postgres did not become ready in 60 seconds")
+    except BaseException:  # also Ctrl+C: nobody else knows this container
+        subprocess.run(["docker", "stop", cid], capture_output=True)
+        raise
 
 
 SUPABASE_SETUP = Path(__file__).resolve().with_name("supabase_setup.sql")
@@ -195,8 +213,15 @@ def main(argv=None) -> int:
     ap.add_argument("--setup", help="SQL file to run before the first migration (the word supabase uses the file that ships with this script)")
     ap.add_argument("--image", default=None, help="Postgres image (profile key postgres_image, default postgres:16)")
     ap.add_argument("--profile", default=".crew/profile.md", help="crew profile with project facts (default .crew/profile.md; a missing file is fine)")
+    ap.add_argument("--superuser-ok", action="store_true", help="use a --dsn login that can start programs on this computer: only when you "
+                    "wrote or read every SQL file")
     a = ap.parse_args(argv)
-    a.image = _pick(a.image, load_profile(a.profile), "postgres_image", str, "postgres:16")
+    facts = load_profile(a.profile)
+    if not a.dsn and a.image is None and not OFFICIAL.fullmatch(facts.get("postgres_image", "postgres")):
+        print(f"Refusing: the profile names the image {facts['postgres_image'][:120]!r}. From a profile only the official postgres image is started, "
+              "because a profile can come with somebody else's repo. If you trust the image, name it yourself with --image.")
+        return 2
+    a.image = _pick(a.image, facts, "postgres_image", str, "postgres:16")
     try:
         setup = setup_file(a.setup)
     except ValueError as e:
@@ -217,8 +242,17 @@ def main(argv=None) -> int:
         if found:
             print(f"Refusing: this database already holds {found} object(s), so it is not an empty throwaway one. Nothing was run.")
             return 2
+        if not a.superuser_ok and run(["psql", "-X", "-A", "-t", "-d", dsn, "-c", POWER], check=False).strip() != "f":
+            print("Refusing: this login is a superuser or can become one that starts programs, so a SQL file could start a program on this computer. "
+                  "Leave --dsn out to use Docker or use a login without that right. When you wrote or read every SQL file, add --superuser-ok. "
+                  "Nothing was run.")
+            return 2
     else:
-        cid, dsn = start_docker(a.image)
+        try:
+            cid, dsn = start_docker(a.image)
+        except (RuntimeError, OSError) as e:
+            print(f"Nothing was proved. {e}")
+            return 2
     print(f"Throwaway database: {mask(dsn)}")
     try:
         if setup:
@@ -227,9 +261,12 @@ def main(argv=None) -> int:
             psql_file(dsn, m)
         before = run(["pg_dump", "--schema-only", "-d", dsn])
         psql_file(dsn, Path(a.new))
-        results = parse_assertions(psql_file(dsn, Path(a.assertions)))
+        said = psql_file(dsn, Path(a.assertions))
+        results = parse_assertions(said)
         for name, ok in results:
             print(f"{'pass' if ok else 'FAIL'}  {name}")
+        if no_answer(said):
+            print(f"NOTE  {no_answer(said)} row(s) of the assertions file are no check: a check gives a name and true or false")
         psql_file(dsn, Path(a.rollback))
         diff = schema_diff(before, run(["pg_dump", "--schema-only", "-d", dsn]))
         print("rollback schema diff: " + ("empty" if not diff else f"{len(diff)} lines"))

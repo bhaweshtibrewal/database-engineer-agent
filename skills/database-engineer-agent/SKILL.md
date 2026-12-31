@@ -7,7 +7,7 @@ metadata:
   source: "https://github.com/bhaweshtibrewal/database-engineer-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.4.1"
+  version: "0.4.2"
 ---
 
 # Database Engineer Agent
@@ -45,7 +45,8 @@ If either is missing, or the task needs a fact they lack:
 2. Ask only what you could not detect. At most 5 questions, each with a default one word accepts. "skip" is always
    allowed. If the user wants the task now, use the defaults, do the task and offer setup after.
    1. Migrations folder? (default: the detected folder, else migrations/) Saved as `migrations_dir`.
-   2. Postgres image for proof runs? (default: postgres:16) Saved as `postgres_image`.
+   2. Postgres image for proof runs? (default: postgres:16) Saved as `postgres_image`. Only the official
+      postgres image is started from there. Any other one goes on the command line with `--image`.
    3. Tenant id column and type? (default: tenant_id uuid) Saved as `tenant_id`.
    4. Where may SQL live? (default: the store adapter folder only) Saved as `sql_dir`.
    5. Who applies migrations to production? (default: the platform lead, by hand from the apply sheet) Saved as
@@ -100,7 +101,8 @@ the user can save as project knowledge and paste into the next chat.
    throwaway database). On Supabase add `--setup supabase`: a plain Postgres has no `anon`, `authenticated` or
    `service_role` and no `auth.uid()`, so the first grant would fail. For other roles pass your own file with
    `--setup FILE`. It applies, asserts, rolls back and diffs the schema. It does not judge the
-   SQL: read files from other people first and use Docker for them. Assert the result, not only "it ran": rows each role can read and write, privileges with
+   SQL: read files from other people first and use Docker for them. A `--dsn` login that is a superuser can start programs on
+   this computer, so it needs `--superuser-ok`: ask the user before you add it. Assert the result, not only "it ran": rows each role can read and write, privileges with
    `has_table_privilege` and `has_column_privilege` and policy behaviour as tenant A and tenant B. For functions that
    race, run two sessions at once and assert one effect.
 5. **Write the rollback.** A separate SQL file that undoes the migration. Prove it: apply, roll back, compare the schema

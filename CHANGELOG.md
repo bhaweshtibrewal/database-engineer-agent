@@ -2,6 +2,13 @@
 
 All notable changes to Database Engineer are listed here. Versions follow semantic versioning.
 
+## v0.4.2
+
+- Fixed: a check in the assertions file that answered NULL was dropped, so the run could end with exit 0 although one check proved nothing. It counts as failed now. Rows that say neither true nor false are named.
+- Fixed: `prove.py` started any Docker image that `.crew/profile.md` named, also in a repo that came from somebody else. From the profile it starts only the official `postgres` image now. If your profile names another one, for example with PostGIS, add `--image` with that name to the command.
+- Fixed: with `--dsn` and a superuser login a migration could start a program on your computer (`copy ... from program`). Such a login is refused now. If you wrote or read every SQL file, add `--superuser-ok`. With Docker nothing changes.
+- Fixed: a Docker container that did not get ready in 60 seconds was left running and you saw a Python error. It is stopped now, and the run ends with one clear line and exit 2.
+
 ## v0.4.1
 
 - `prove.py --setup supabase` creates stand-in Supabase roles, `auth.users`, `auth.uid()` and the open default grants before the first migration. A plain Postgres has none of them, so our own examples stopped with `role "anon" does not exist`.
