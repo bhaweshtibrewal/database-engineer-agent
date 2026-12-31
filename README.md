@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.png">
-  <img src="assets/header-light.png" alt="Database Engineer Agent: Forward-only Postgres migrations with a proof and rollback SQL. A free, open-source AI agent by Bhawesh Tibrewal." width="100%">
+  <img src="assets/header-light.png" alt="Database Engineer Agent: Hide a secret column from browser users and see it proved before anyone applies it. A free, open-source AI agent by Bhawesh Tibrewal." width="100%">
 </picture>
 
 # Database Engineer Agent: AI agent skill for Claude, ChatGPT and Gemini
