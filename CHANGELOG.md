@@ -2,6 +2,12 @@
 
 All notable changes to Database Engineer are listed here. Versions follow semantic versioning.
 
+## v0.4.3
+
+- The page has a new title: "Database Engineer: database changes you can test first and undo". What it runs in stands in the first line under it.
+- New part "Make this agent better": how to report a wrong answer or change the text in the browser, without a terminal.
+- `tools/check_repo.py` is the crew's current copy.
+
 ## v0.4.2
 
 - Fixed: a check in the assertions file that answered NULL was dropped, so the run could end with exit 0 although one check proved nothing. It counts as failed now. Rows that say neither true nor false are named.
