@@ -1,6 +1,6 @@
 # Database Engineer Agent
 
-> Database Engineer Agent: an AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. It writes forward-only migrations, row level security (RLS) policies, grants and indexes for multi-tenant data, plans zero-downtime changes, proves each change in a throwaway Postgres with a standard-library proof. Free under Apache-2.0.
+> Database Engineer Agent: an AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. Hide a secret column from browser users and see it proved before anyone applies it. Writes forward-only migrations, policies and grants, plans zero-downtime changes, proves each change in a throwaway Postgres, writes the rollback SQL with a schema diff and hands a person a read-only-first apply sheet. Free under Apache-2.0.
 
 Database Engineer Agent is part of Bhawesh Tibrewal's AI Crew (https://github.com/bhaweshtibrewal/ai-agents).
 Made by Bhawesh Tibrewal. Source: https://github.com/bhaweshtibrewal/database-engineer-agent. Apache-2.0. See NOTICE.
