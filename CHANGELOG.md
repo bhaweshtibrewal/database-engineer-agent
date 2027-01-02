@@ -2,6 +2,14 @@
 
 All notable changes to Database Engineer are listed here. Versions follow semantic versioning.
 
+## v0.4.5
+
+- Fixed: `prove.py` called a rollback clean when it left a function changed in a line that starts with `SET` or `--`. Every line inside a function counts now.
+- Fixed: A wrong file name or a folder without the new migration gave a Python error, often after Docker had started. It is one line and exit 2 now, before anything runs.
+- Fixed: Without `psql` on the computer `--dsn` gave a Python error. It says so in one line now.
+- Fixed: A file with a backslash and a byte order mark failed with a syntax error. It runs now. One that is not UTF-8 is named.
+- Fixed: A password in a `--dsn` address with no user name was printed. It is hidden now.
+
 ## v0.4.4
 
 - The public text no longer names specific AI tools: it says any AI assistant or agent.

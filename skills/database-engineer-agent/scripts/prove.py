@@ -64,11 +64,24 @@ def no_answer(text: str) -> int:
     return sum(1 for x in text.splitlines() if x.strip() in ("t", "f") or "|" in x and x.rpartition("|")[2].strip() not in ("t", "f", ""))
 
 
+def schema_lines(dump: str) -> list[str]:
+    """The lines that count. Inside the text of a function that is every line, also a comment or one that starts with SET."""
+    out, tag = [], None
+    for line in dump.splitlines():
+        if tag:
+            tag = None if tag in line else tag
+        elif NOISE.match(line):
+            continue
+        else:
+            m = re.match(r"[ \t]+AS (\$\w*\$)", line)
+            tag = m[1] if m and m[1] not in line[m.end():] else None
+        out.append(line)
+    return out
+
+
 def schema_diff(before: str, after: str) -> list[str]:
-    a = [l for l in before.splitlines() if not NOISE.match(l)]
-    b = [l for l in after.splitlines() if not NOISE.match(l)]
-    return [l for l in difflib.unified_diff(a, b, "before", "after", lineterm="", n=0)
-            if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
+    found = list(difflib.unified_diff(schema_lines(before), schema_lines(after), "before", "after", lineterm="", n=0))
+    return [l for l in found[2:] if l.startswith(("+", "-"))]  # the first two lines are the names of the two sides
 
 
 # The whole address has to fit this shape. libpq takes more than one host, a host after "?" and a "#" that URL parsers
@@ -107,11 +120,14 @@ def local_env() -> dict[str, str]:
 
 
 def mask(dsn: str) -> str:
-    return re.sub(r"//([^:/@]+):[^@]+@", r"//\1:***@", dsn)
+    return re.sub(r"//([^:/@]*):[^@]+@", r"//\1:***@", dsn)
 
 
 def run(cmd: list[str], dsn: str | None = None, check: bool = True) -> str:
-    p = subprocess.run(cmd, capture_output=True, text=True, env=local_env(), stdin=subprocess.DEVNULL)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, env=local_env(), stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise RuntimeError(f"{cmd[0]} is not on PATH") from None
     if check and p.returncode != 0:
         raise RuntimeError(f"{cmd[0]} failed: {p.stderr.strip()[:400]}")
     return p.stdout
@@ -123,7 +139,11 @@ def psql_file(dsn: str, path: Path) -> str:
     psql = ["psql", "-X", "-q", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-d", dsn]
     if b"\\" not in path.read_bytes():
         return run([*psql, "-f", str(path)])
-    sql = "\n" + DUMP_LINES.sub("", path.read_text(encoding="utf-8"))  # psql reads -c as a command only when "\" comes first
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise RuntimeError(f"{path.name} was not run: it holds a backslash and is not saved as UTF-8.") from None
+    sql = "\n" + DUMP_LINES.sub("", text)  # psql reads -c as a command only when "\" comes first
     if len(sql.encode()) > MAX_DIRECT:
         raise RuntimeError(f"{path.name} was not run: it holds a backslash and is too long to send in one piece. Split it.")
     version = re.search(r"\d+", run(["psql", "--version"]))
@@ -224,6 +244,13 @@ def main(argv=None) -> int:
     a.image = _pick(a.image, facts, "postgres_image", str, "postgres:16")
     try:
         setup = setup_file(a.setup)
+        for name in (a.new, a.assertions, a.rollback):
+            if not Path(name).is_file():
+                raise ValueError(f"file not found: {name}. Nothing was run.")
+        try:
+            ordered_migrations(a.migrations, a.new)
+        except ValueError as e:
+            raise ValueError(f"{e}. Nothing was run.") from None
     except ValueError as e:
         print(e)
         return 2

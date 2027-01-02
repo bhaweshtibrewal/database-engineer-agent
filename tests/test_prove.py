@@ -387,3 +387,87 @@ def test_a_container_that_never_gets_ready_is_stopped():
             back()
         assert code == 2 and "did not become ready" in out and ["docker", "stop", "c1"] in calls, (code, out)
     _in_empty_dir(body)
+
+
+# Found on 2 Jan 2027.
+def test_a_changed_line_inside_a_function_is_a_difference():
+    dump = """SET statement_timeout = 0;
+CREATE FUNCTION public.pay() RETURNS void
+    LANGUAGE sql
+    AS $$
+UPDATE bills
+SET status = '%s'
+%s
+$$;
+
+-- %s
+CREATE TABLE t (id int);
+"""
+    a = dump % ("paid", "-- keep", "one")
+    assert pv.schema_diff(a, dump % ("paid", "-- keep", "two")) == []
+    assert pv.schema_diff(a, dump % ("open", "-- keep", "one")) == ["-SET status = 'paid'", "+SET status = 'open'"]
+    short = "CREATE FUNCTION f() RETURNS int\n    LANGUAGE sql\n    AS $$ select 1 $$;\n-- note %s\n"
+    assert pv.schema_diff(short % 1, short % 2) == []
+
+
+def test_a_missing_file_stops_before_anything_starts():
+    def body(tmp):
+        _project()
+        for flag, value in (("--new", "m/009_none.sql"), ("--new", "002_hide.sql"), ("--assert", "none.sql"), ("--rollback", "none.sql"),
+                            ("--migrations", "nowhere")):
+            args = list(ARGS)
+            args[args.index(flag) + 1] = value
+            calls, back = _docker(ready=True)
+            try:
+                code, out = _run(args)
+            finally:
+                back()
+            assert code == 2 and "Nothing was run" in out and calls == [], (flag, value, code, out, calls)
+    _in_empty_dir(body)
+
+
+def test_a_missing_psql_is_one_clear_line():
+    def body(tmp):
+        _project()
+        keep = pv.subprocess.run
+
+        def gone(cmd, **kw):
+            raise FileNotFoundError(2, "No such file or directory", cmd[0])
+        pv.subprocess.run = gone
+        try:
+            code, out = _run(ARGS + LOCAL)
+        finally:
+            pv.subprocess.run = keep
+        assert code == 2 and "psql is not on PATH" in out, out
+    _in_empty_dir(body)
+
+
+def test_a_file_with_a_backslash_and_a_byte_order_mark_or_another_encoding():
+    def body(tmp):
+        keep, seen = pv.run, []
+        pv.run = lambda cmd, **kw: "psql (PostgreSQL) 17.2" if cmd[1] == "--version" else seen.append(cmd) or ""
+        try:
+            f = pathlib.Path("a.sql")
+            f.write_bytes("select 'a\\d';".encode("utf-8-sig"))
+            pv.psql_file("postgresql://localhost/x", f)
+            assert seen[-1][-1] == "\nselect 'a\\d';", seen[-1]
+            f.write_bytes("select 'caf\u00e9\\d';".encode("latin-1"))
+            try:
+                pv.psql_file("postgresql://localhost/x", f)
+                raise AssertionError("it ran")
+            except RuntimeError as e:
+                assert "UTF-8" in str(e)
+        finally:
+            pv.run = keep
+    _in_empty_dir(body)
+
+
+def test_a_password_without_a_user_is_hidden():
+    dsn = "postgresql://:not-a-real-pass@localhost/x"
+    assert pv.is_local_dsn(dsn) and "not-a-real-pass" not in pv.mask(dsn)
+
+
+def test_a_password_is_hidden_in_every_form_of_address():
+    for dsn in ("postgres://u:s3cret@h/db", "postgres://:s3cret@h/db", "postgresql+asyncpg://u:s3cret@h/db", " postgres://u:s3cret@h/db"):
+        assert "s3cret" not in pv.mask(dsn) and "h/db" in pv.mask(dsn), pv.mask(dsn)
+    assert pv.mask("postgres://h:5432/db") == "postgres://h:5432/db"
